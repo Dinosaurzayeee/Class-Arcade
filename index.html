@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Class Project Arcade</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101322; --panel:#1b2035; --line:#343c5c; --accent:#8b7cff; --text:#f4f5ff; --muted:#aeb5d0; }
+    * { box-sizing:border-box }
+    body { margin:0; min-height:100vh; font:16px/1.5 system-ui,sans-serif; color:var(--text); background:radial-gradient(circle at top,#29315a,var(--bg) 55%); }
+    main { width:min(980px,92vw); margin:0 auto; padding:48px 0 72px; }
+    header { text-align:center; margin-bottom:32px }
+    h1 { font-size:clamp(2.2rem,7vw,4rem); line-height:1.05; margin:0 0 12px }
+    header p,.muted { color:var(--muted) }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:22px; margin:18px 0; box-shadow:0 16px 40px #0003 }
+    form { display:grid; grid-template-columns:1fr 2fr auto; gap:12px; align-items:end }
+    label { display:grid; gap:6px; color:var(--muted); font-size:.9rem }
+    input { width:100%; min-width:0; padding:12px 13px; border:1px solid var(--line); border-radius:10px; background:#11162a; color:var(--text); font:inherit }
+    button { border:0; border-radius:10px; padding:13px 18px; color:white; background:var(--accent); font:inherit; font-weight:700; cursor:pointer }
+    button:disabled { opacity:.55; cursor:wait }
+    .toolbar { display:flex; justify-content:space-between; gap:12px; align-items:center; flex-wrap:wrap }
+    #projects { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:14px; margin-top:18px }
+    .project { border:1px solid var(--line); background:#151a2d; padding:18px; border-radius:14px; min-width:0 }
+    .project h3 { margin:0 0 5px; overflow-wrap:anywhere }
+    .project p { margin:0 0 14px; color:var(--muted); font-size:.9rem }
+    .project a { color:#c4bdff; overflow-wrap:anywhere }
+    #status { min-height:1.5em; color:var(--muted); margin:12px 0 0 }
+    .notice { font-size:.88rem; color:var(--muted) }
+    @media(max-width:700px) { form { grid-template-columns:1fr } main { padding-top:30px } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🕹️ Class Project Arcade</h1>
+    <p>One shared place for everyone's projects. Add yours and it appears for the class.</p>
+  </header>
+
+  <section class="panel">
+    <h2>Add a project</h2>
+    <form id="project-form">
+      <label>Your name
+        <input id="student-name" maxlength="60" required placeholder="Name">
+      </label>
+      <label>Shareable project URL
+        <input id="project-url" type="url" maxlength="500" required placeholder="https://...">
+      </label>
+      <button id="submit" type="submit">Add project</button>
+    </form>
+    <p id="status" role="status" aria-live="polite">Connect the shared database to enable submissions.</p>
+    <p class="notice">Only submit links you are allowed to share. Do not include private information.</p>
+  </section>
+
+  <section class="panel">
+    <div class="toolbar">
+      <div><h2 style="margin:0">Project library</h2><span class="muted" id="count">0 projects</span></div>
+      <span class="muted" id="connection">Not connected</span>
+    </div>
+    <div id="projects"></div>
+  </section>
+</main>
+
+<!-- Supabase browser client. Configure the two values below after creating your project. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+  // Replace these placeholders with your Supabase Project URL and anon/public key.
+  // Never put a Supabase service_role key or any secret key in this file.
+  const SUPABASE_URL = "YOUR_SUPABASE_PROJECT_URL";
+  const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_PUBLIC_KEY";
+
+  const form = document.querySelector("#project-form");
+  const submit = document.querySelector("#submit");
+  const statusEl = document.querySelector("#status");
+  const projectsEl = document.querySelector("#projects");
+  const countEl = document.querySelector("#count");
+  const connectionEl = document.querySelector("#connection");
+
+  function safeHttpUrl(value) {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+    } catch { return null; }
+  }
+
+  function render(projects) {
+    projectsEl.replaceChildren();
+    countEl.textContent = `${projects.length} project${projects.length === 1 ? "" : "s"}`;
+    if (!projects.length) {
+      const empty = document.createElement("p");
+      empty.className = "muted";
+      empty.textContent = "No projects yet. Be the first to add one!";
+      projectsEl.append(empty);
+      return;
+    }
+    for (const project of projects) {
+      const card = document.createElement("article");
+      card.className = "project";
+      const title = document.createElement("h3");
+      title.textContent = project.student_name;
+      const date = document.createElement("p");
+      date.textContent = `Added ${new Date(project.created_at).toLocaleDateString()}`;
+      const link = document.createElement("a");
+      link.href = project.project_url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Open project ↗";
+      card.append(title, date, link);
+      projectsEl.append(card);
+    }
+  }
+
+  async function start() {
+    if (!window.supabase || SUPABASE_URL.startsWith("YOUR_") || SUPABASE_ANON_KEY.startsWith("YOUR_")) {
+      statusEl.textContent = "Setup needed: add your Supabase URL and anon/public key in index.html.";
+      return;
+    }
+    const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    connectionEl.textContent = "Connecting…";
+
+    async function loadProjects() {
+      const { data, error } = await client.from("projects")
+        .select("id, student_name, project_url, created_at")
+        .order("created_at", { ascending: false });
+      if (error) {
+        statusEl.textContent = "Could not load projects. Check your Supabase setup and table policies.";
+        console.error(error);
+        return;
+      }
+      render(data || []);
+    }
+
+    await loadProjects();
+    connectionEl.textContent = "Live shared library";
+    statusEl.textContent = "Connected. Submissions are shared with everyone using this site.";
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const name = document.querySelector("#student-name").value.trim();
+      const url = safeHttpUrl(document.querySelector("#project-url").value.trim());
+      if (!name || !url) {
+        statusEl.textContent = "Enter a name and a valid http:// or https:// project link.";
+        return;
+      }
+      submit.disabled = true;
+      statusEl.textContent = "Saving…";
+      const { error } = await client.from("projects").insert({
+        student_name: name,
+        project_url: url
+      });
+      submit.disabled = false;
+      if (error) {
+        statusEl.textContent = "Could not save this project. Please try again.";
+        console.error(error);
+        return;
+      }
+      form.reset();
+      statusEl.textContent = "Project saved for everyone!";
+    });
+
+    client.channel("shared-projects")
+      .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, loadProjects)
+      .subscribe((state) => {
+        if (state === "SUBSCRIBED") connectionEl.textContent = "Live syncing on";
+      });
+  }
+  start();
+</script>
+</body>
+</html>
