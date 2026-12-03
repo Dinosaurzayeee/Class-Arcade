@@ -8,13 +8,13 @@ create table if not exists public.projects (
 
 alter table public.projects enable row level security;
 
--- Anyone with the arcade link can read the shared project list.
+drop policy if exists "Anyone can view projects" on public.projects;
 create policy "Anyone can view projects"
 on public.projects for select
 to anon, authenticated
 using (true);
 
--- Anyone with the arcade link can submit a project.
+drop policy if exists "Anyone can add projects" on public.projects;
 create policy "Anyone can add projects"
 on public.projects for insert
 to anon, authenticated
@@ -23,5 +23,14 @@ with check (
   and project_url ~* '^https?://'
 );
 
--- Enable database change events for real-time updates.
-alter publication supabase_realtime add table public.projects;
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'projects'
+  ) then
+    alter publication supabase_realtime add table public.projects;
+  end if;
+end $$;
